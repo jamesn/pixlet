@@ -110,7 +110,7 @@ func TestAppletConfigAttr(t *testing.T) {
 func TestAppletConfigAttrNames(t *testing.T) {
 	config := AppletConfig{}
 	names := config.AttrNames()
-	
+
 	assert.Contains(t, names, "get")
 	assert.Contains(t, names, "str")
 	assert.Contains(t, names, "bool")

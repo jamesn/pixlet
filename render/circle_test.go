@@ -113,7 +113,7 @@ func TestCircleChildCentering(t *testing.T) {
 	assert.NotPanics(t, func() {
 		img := PaintWidget(c, image.Rect(0, 0, 30, 30), 0)
 		assert.NotNil(t, img)
-		
+
 		// Verify image size
 		bounds := img.Bounds()
 		assert.Equal(t, 30, bounds.Dx())

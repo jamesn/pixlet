@@ -16,7 +16,7 @@ func TestNewTestApplet(t *testing.T) {
 def main():
     return render.Root(child=render.Text("Hello"))
 `
-	
+
 	app := testutil.NewTestApplet(t, "example.star", src)
 	assert.NotNil(t, app)
 }
@@ -38,7 +38,7 @@ func TestTableDrivenTest(t *testing.T) {
 			ErrMsg:   "input cannot be empty",
 		},
 	}
-	
+
 	testutil.RunTableTests(t, tests, func(t *testing.T, tt testutil.TableTest) {
 		// Your test logic here
 		_ = tt
@@ -51,10 +51,10 @@ func TestRunApplet(t *testing.T) {
 def main():
     return render.Root(child=render.Box())
 `
-	
+
 	app := testutil.NewTestApplet(t, "test.star", src)
 	roots := testutil.RunApplet(t, app)
-	
+
 	require.Len(t, roots, 1)
 	assert.NotNil(t, roots[0])
 }
@@ -66,11 +66,11 @@ def main(config):
     name = config.get("name") or "World"
     return render.Root(child=render.Text("Hello, " + name))
 `
-	
+
 	app := testutil.NewTestApplet(t, "test.star", src)
 	config := map[string]string{"name": "Test"}
 	roots := testutil.RunAppletWithConfig(t, app, config)
-	
+
 	require.Len(t, roots, 1)
 }
 
@@ -79,15 +79,15 @@ func TestStarlarkHelpers(t *testing.T) {
 	src := `def test():
     return "hello"
 `
-	
+
 	globals := testutil.MustParseStarlark(t, src)
 	testFunc, ok := globals["test"].(*starlark.Function)
 	require.True(t, ok)
-	
+
 	thread := &starlark.Thread{}
 	result, err := starlark.Call(thread, testFunc, nil, nil)
 	require.NoError(t, err)
-	
+
 	str := testutil.MustBeStarlarkString(t, result)
 	assert.Equal(t, "hello", str)
 }
@@ -98,12 +98,11 @@ func TestWithContext(t *testing.T) {
 def main():
     return render.Root(child=render.Box())
 `
-	
+
 	app := testutil.NewTestApplet(t, "test.star", src)
 	ctx := context.Background()
-	
+
 	roots, err := app.Run(ctx)
 	require.NoError(t, err)
 	assert.NotEmpty(t, roots)
 }
-

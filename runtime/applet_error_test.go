@@ -10,45 +10,46 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAppletContextCancellation(t *testing.T) {
-	// Test that context cancellation is handled properly
-	// Use a long sleep to test cancellation
-	src := `load("render.star", "render")
-load("time.star", "time")
+// longRunningSrc busy-loops long enough that only cancellation can stop it.
+// Starlark has no sleep builtin, so a loop is the way to keep main() running.
+const longRunningSrc = `load("render.star", "render")
 def main():
-    # Sleep for a long time to allow cancellation
-    time.sleep(1.0)
+    n = 0
+    for i in range(1000000000):
+        n += i
     return render.Root(child=render.Box())
 `
+
+func TestAppletContextCancellation(t *testing.T) {
+	// Test that context cancellation is handled properly
+	src := longRunningSrc
 	app, err := NewApplet("test.star", []byte(src))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	
+
 	// Cancel context immediately
 	cancel()
 
 	_, err = app.Run(ctx)
-	assert.Error(t, err)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "context canceled")
 }
 
 func TestAppletTimeout(t *testing.T) {
 	// Test that timeout is handled properly
-	src := `load("render.star", "render")
-load("time.star", "time")
-def main():
-    # Sleep for a long time
-    time.sleep(1.0)
-    return render.Root(child=render.Box())
-`
+	src := longRunningSrc
 	app, err := NewApplet("test.star", []byte(src))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 
+	start := time.Now()
 	_, err = app.Run(ctx)
-	assert.Error(t, err)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "context deadline exceeded")
+	assert.Less(t, time.Since(start), 10*time.Second, "applet should stop soon after the deadline")
 }
 
 func TestExtractRootsNone(t *testing.T) {
@@ -132,4 +133,3 @@ def main():
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "no exported handler", "error should mention handler not found")
 }
-

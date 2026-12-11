@@ -8,13 +8,15 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
-	"tidbyt.dev/pixlet/runtime"
 	"tidbyt.dev/pixlet/render"
+	"tidbyt.dev/pixlet/runtime"
 )
 
 // NewTestApplet creates a new applet from Starlark source for testing.
@@ -65,7 +67,7 @@ func MustBeStarlarkInt(t *testing.T, val starlark.Value) int64 {
 // If UPDATE_GOLDEN is set, it updates the golden file instead.
 func CompareWithGolden(t *testing.T, img image.Image, goldenPath string) {
 	t.Helper()
-	
+
 	if os.Getenv("UPDATE_GOLDEN") != "" {
 		// Update golden file
 		require.NoError(t, os.MkdirAll(filepath.Dir(goldenPath), 0755))
@@ -76,7 +78,7 @@ func CompareWithGolden(t *testing.T, img image.Image, goldenPath string) {
 		t.Logf("Updated golden file: %s", goldenPath)
 		return
 	}
-	
+
 	// Compare with golden file
 	f, err := os.Open(goldenPath)
 	if err != nil {
@@ -86,25 +88,28 @@ func CompareWithGolden(t *testing.T, img image.Image, goldenPath string) {
 		require.NoError(t, err)
 	}
 	defer f.Close()
-	
+
 	expected, _, err := image.Decode(f)
 	require.NoError(t, err)
-	
+
 	bounds := img.Bounds()
 	expectedBounds := expected.Bounds()
-	
+
 	if !bounds.Eq(expectedBounds) {
 		t.Errorf("Image size mismatch: got %v, expected %v", bounds, expectedBounds)
 		return
 	}
-	
+
 	// Compare pixel by pixel
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			gotColor := img.At(x, y)
-			expectedColor := expected.At(x, y)
-			if gotColor != expectedColor {
-				t.Errorf("Color mismatch at (%d, %d): got %v, expected %v", x, y, gotColor, expectedColor)
+			// Compare normalized RGBA values, not color.Color interface
+			// values: a decoded PNG may use a different color model
+			// (e.g. NRGBA) than the rendered image even when the pixels match.
+			gr, gg, gb, ga := img.At(x, y).RGBA()
+			er, eg, eb, ea := expected.At(x, y).RGBA()
+			if gr != er || gg != eg || gb != eb || ga != ea {
+				t.Errorf("Color mismatch at (%d, %d): got %v, expected %v", x, y, img.At(x, y), expected.At(x, y))
 				return
 			}
 		}
@@ -158,7 +163,7 @@ func AssertStarlarkEqual(t *testing.T, expected, actual starlark.Value, msgAndAr
 	if !equal {
 		t.Errorf("Starlark values not equal: expected %v, got %v", expected, actual)
 		if len(msgAndArgs) > 0 {
-			t.Logf(msgAndArgs[0].(string), msgAndArgs[1:]...)
+			t.Log(msgAndArgs...)
 		}
 	}
 }
@@ -187,21 +192,21 @@ func GetTestDataPath(t *testing.T, relPath string) string {
 	// Look for testdata in current package and parent directories
 	wd, err := os.Getwd()
 	require.NoError(t, err)
-	
+
 	dir := wd
 	for {
 		testdataPath := filepath.Join(dir, "testdata", relPath)
 		if _, err := os.Stat(testdataPath); err == nil {
 			return testdataPath
 		}
-		
+
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			break
 		}
 		dir = parent
 	}
-	
+
 	// Fallback: return path relative to current directory
 	return filepath.Join("testdata", relPath)
 }
@@ -216,10 +221,10 @@ func AssertImageSize(t *testing.T, img image.Image, expectedWidth, expectedHeigh
 	assert.Equal(t, expectedHeight, height, "image height")
 }
 
-// ErrorContains checks if an error message contains a substring.
+// ErrorContains asserts that err is non-nil and its message contains substr.
 func ErrorContains(t *testing.T, err error, substr string) bool {
 	t.Helper()
-	if err == nil {
+	if !assert.Error(t, err, "expected an error containing %q", substr) {
 		return false
 	}
 	return assert.Contains(t, err.Error(), substr, "error message should contain %q", substr)
@@ -237,17 +242,13 @@ func MustReadFile(t *testing.T, path string) []byte {
 // The file is automatically cleaned up after the test.
 func TempFile(t *testing.T, content string) string {
 	t.Helper()
-	f, err := os.CreateTemp("", "pixlet-test-*.tmp")
+	f, err := os.CreateTemp(t.TempDir(), "pixlet-test-*.tmp")
 	require.NoError(t, err)
 	defer f.Close()
-	
+
 	_, err = f.WriteString(content)
 	require.NoError(t, err)
-	
-	t.Cleanup(func() {
-		os.Remove(f.Name())
-	})
-	
+
 	return f.Name()
 }
 
@@ -266,16 +267,17 @@ func FormatTestName(base string, params map[string]interface{}) string {
 	if len(params) == 0 {
 		return base
 	}
-	
-	result := base + "_"
-	first := true
-	for k, v := range params {
-		if !first {
-			result += "_"
-		}
-		result += fmt.Sprintf("%s=%v", k, v)
-		first = false
-	}
-	return result
-}
 
+	// Sort keys so the name is the same on every run; map order is random.
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%v", k, params[k]))
+	}
+	return base + "_" + strings.Join(parts, "_")
+}

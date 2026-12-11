@@ -40,7 +40,7 @@ func TestPieChartEqualWeights(t *testing.T) {
 	assert.NotPanics(t, func() {
 		img := PaintWidget(pc, image.Rect(0, 0, 40, 40), 0)
 		assert.NotNil(t, img)
-		
+
 		// Verify image size
 		bounds := img.Bounds()
 		assert.Equal(t, 40, bounds.Dx())
